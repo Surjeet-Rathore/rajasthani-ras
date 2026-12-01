@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:rajasthani_ras/core/analytics/app_analytics.dart';
 import 'package:rajasthani_ras/features/favorites/domain/favorites_repository.dart';
 import 'package:rajasthani_ras/features/idioms/domain/idiom.dart';
 import 'package:rajasthani_ras/features/idioms/domain/idiom_repository.dart';
@@ -29,7 +30,9 @@ class IdiomState extends Equatable {
     final normalizedQuery = searchQuery.trim().toLowerCase();
     return idioms
         .where((idiom) {
-          if (categoryId != null && idiom.categoryId != categoryId) {
+          if (categoryId != null &&
+              _normalizeCategoryId(idiom.categoryId) !=
+                  _normalizeCategoryId(categoryId!)) {
             return false;
           }
           if (favoritesOnly && !favoriteIds.contains(idiom.id)) {
@@ -84,12 +87,20 @@ class IdiomState extends Equatable {
   ];
 }
 
+String _normalizeCategoryId(String value) {
+  return value.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+}
+
 class IdiomCubit extends Cubit<IdiomState> {
-  IdiomCubit({required this.idiomRepository, required this.favoritesRepository})
-    : super(const IdiomState());
+  IdiomCubit({
+    required this.idiomRepository,
+    required this.favoritesRepository,
+    this.analytics,
+  }) : super(const IdiomState());
 
   final IdiomRepository idiomRepository;
   final FavoritesRepository favoritesRepository;
+  final AppAnalytics? analytics;
   StreamSubscription<List<Idiom>>? _idiomsSubscription;
   StreamSubscription<Set<String>>? _favoritesSubscription;
 
@@ -139,6 +150,16 @@ class IdiomCubit extends Cubit<IdiomState> {
     try {
       await favoritesRepository.setFavorite(idiom.id, !isFavorite);
       emit(state.copyWith(clearFavoriteError: true));
+      final analytics = this.analytics;
+      if (analytics != null) {
+        unawaited(
+          analytics.logFavoriteToggled(
+            idiomId: idiom.id,
+            categoryId: idiom.categoryId,
+            isFavorite: !isFavorite,
+          ),
+        );
+      }
     } on FavoritesPersistenceException catch (error) {
       emit(state.copyWith(favoriteError: error.message));
     }

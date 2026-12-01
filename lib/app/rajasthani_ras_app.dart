@@ -1,6 +1,8 @@
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:rajasthani_ras/app/app_theme.dart';
+import 'package:rajasthani_ras/core/analytics/app_analytics.dart';
 import 'package:rajasthani_ras/features/favorites/domain/favorites_repository.dart';
 import 'package:rajasthani_ras/features/idioms/domain/idiom_repository.dart';
 import 'package:rajasthani_ras/features/idioms/presentation/bloc/idiom_cubit.dart';
@@ -12,6 +14,7 @@ class RajasthaniRasApp extends StatelessWidget {
     this.idiomRepository,
     this.favoritesRepository,
     this.themeRepository,
+    this.analytics,
     this.showAds = false,
     this.configurationMissing = false,
     this.startupError,
@@ -21,12 +24,14 @@ class RajasthaniRasApp extends StatelessWidget {
   final IdiomRepository? idiomRepository;
   final FavoritesRepository? favoritesRepository;
   final ThemeRepository? themeRepository;
+  final AppAnalytics? analytics;
   final bool showAds;
   final bool configurationMissing;
   final String? startupError;
 
   @override
   Widget build(BuildContext context) {
+    final analytics = this.analytics;
     final idiomRepository = this.idiomRepository;
     final favoritesRepository = this.favoritesRepository;
     final themeRepository = this.themeRepository;
@@ -49,8 +54,9 @@ class RajasthaniRasApp extends StatelessWidget {
           create: (_) => IdiomCubit(
             idiomRepository: idiomRepository,
             favoritesRepository: favoritesRepository,
+            analytics: analytics,
           )..start(),
-          child: DashboardPage(showAds: showAds),
+          child: DashboardPage(showAds: showAds, analytics: analytics),
         ),
       );
     }
@@ -59,6 +65,9 @@ class RajasthaniRasApp extends StatelessWidget {
       title: 'Rajasthani Ras',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
+      navigatorObservers: analytics == null
+          ? const <NavigatorObserver>[]
+          : [FirebaseAnalyticsObserver(analytics: analytics.firebaseAnalytics)],
       home: home,
     );
   }

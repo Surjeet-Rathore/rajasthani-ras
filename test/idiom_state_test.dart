@@ -5,11 +5,11 @@ import 'package:rajasthani_ras/features/idioms/presentation/bloc/idiom_cubit.dar
 void main() {
   const idioms = [
     Idiom(
-      id: 'wisdom-1',
+      id: 'daily-chat-1',
       rajasthaniText: 'ऊँट के मुँह में जीरा',
       hindiMeaning: 'आवश्यकता के मुकाबले बहुत कम',
       englishMeaning: 'A tiny amount compared with what is needed.',
-      categoryId: 'wisdom',
+      categoryId: 'Daily Chat',
     ),
     Idiom(
       id: 'funny-1',
@@ -23,11 +23,11 @@ void main() {
   test('filters idioms by category and searches translated meanings', () {
     const state = IdiomState(
       idioms: idioms,
-      categoryId: 'wisdom',
+      categoryId: 'daily_chat',
       searchQuery: 'TINY amount',
     );
 
-    expect(state.visibleIdioms().map((idiom) => idiom.id), ['wisdom-1']);
+    expect(state.visibleIdioms().map((idiom) => idiom.id), ['daily-chat-1']);
   });
 
   test('filters the saved sayings list', () {

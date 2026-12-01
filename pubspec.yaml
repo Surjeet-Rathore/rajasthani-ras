@@ -46,6 +46,10 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.6
   flutter_cache_manager: ^3.5.0
+  firebase_analytics: ^13.1.0
+  firebase_crashlytics: ^6.1.0
+  firebase_messaging: ^17.1.0
+  flutter_local_notifications: ^23.0.4
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +67,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/images/rajasthani_ras_logo.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

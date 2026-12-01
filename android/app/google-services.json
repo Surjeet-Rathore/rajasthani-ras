@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "725571997331",
+    "project_id": "rajasthani-ras",
+    "storage_bucket": "rajasthani-ras.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:725571997331:android:77db5bc7a58e91f36cc766",
+        "android_client_info": {
+          "package_name": "com.beone.rajasthani_ras"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCaD_2u_sJ66EuGgnmzqBRBU1j37fSTgz8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

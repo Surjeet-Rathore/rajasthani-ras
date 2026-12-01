@@ -34,7 +34,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('A little Rajasthan in every saying.'), findsOneWidget);
-    await tester.drag(find.byType(ListView).first, const Offset(0, -680));
+    expect(
+      find.image(const AssetImage('assets/images/rajasthani_ras_logo.png')),
+      findsOneWidget,
+    );
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -680),
+    );
     await tester.pumpAndSettle();
     expect(find.text('ऊँट के मुँह में जीरा'), findsOneWidget);
 
@@ -43,19 +50,69 @@ void main() {
 
     expect(find.byTooltip('Remove from saved'), findsOneWidget);
   });
+
+  testWidgets('builds Explore cards lazily as they scroll into view', (
+    tester,
+  ) async {
+    final database = await newDatabaseFactoryMemory().openDatabase(
+      'lazy-list-test',
+    );
+    addTearDown(database.close);
+    final sayings = List<Idiom>.generate(
+      100,
+      (index) => Idiom(
+        id: 'saying-$index',
+        rajasthaniText: 'Saying $index',
+        hindiMeaning: 'Meaning $index',
+        englishMeaning: 'Translation $index',
+        categoryId: 'funny',
+      ),
+    );
+
+    await tester.pumpWidget(
+      RajasthaniRasApp(
+        idiomRepository: _FakeIdiomRepository(idioms: sayings),
+        favoritesRepository: SembastFavoritesRepository(database),
+        themeRepository: _FakeThemeRepository(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saying 99'), findsNothing);
+
+    await tester.dragUntilVisible(
+      find.text('Saying 99'),
+      find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      const Offset(0, -500),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saying 99'), findsOneWidget);
+  });
 }
 
 class _FakeIdiomRepository implements IdiomRepository {
+  _FakeIdiomRepository({
+    this.idioms = const [
+      Idiom(
+        id: 'wisdom-1',
+        rajasthaniText: 'ऊँट के मुँह में जीरा',
+        hindiMeaning: 'आवश्यकता के मुकाबले बहुत कम',
+        englishMeaning: 'A tiny amount compared with what is needed.',
+        categoryId: 'wisdom',
+      ),
+    ],
+  });
+
+  final List<Idiom> idioms;
+
   @override
-  Stream<List<Idiom>> watchIdioms() => Stream.value(const [
-    Idiom(
-      id: 'wisdom-1',
-      rajasthaniText: 'ऊँट के मुँह में जीरा',
-      hindiMeaning: 'आवश्यकता के मुकाबले बहुत कम',
-      englishMeaning: 'A tiny amount compared with what is needed.',
-      categoryId: 'wisdom',
-    ),
-  ]);
+  Stream<List<Idiom>> watchIdioms() => Stream.value(idioms);
 }
 
 class _FakeThemeRepository implements ThemeRepository {

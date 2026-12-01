@@ -57,8 +57,8 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final themes = snapshot.data!;
-          if (themes.isEmpty) {
+          final allThemes = snapshot.data!;
+          if (allThemes.isEmpty) {
             return const _PreviewMessage(
               icon: Icons.wallpaper_outlined,
               title: 'No themes available',
@@ -66,11 +66,22 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
             );
           }
 
+          final categoryId = _normalizeCategory(widget.idiom.categoryId);
+          final categoryThemes = allThemes
+              .where((theme) => _normalizeCategory(theme.name) == categoryId)
+              .toList(growable: false);
+          final hasCategoryThemes = categoryThemes.isNotEmpty;
+          final themes = hasCategoryThemes ? categoryThemes : allThemes;
           final selectedTheme = themes.firstWhere(
             (theme) => theme.id == _selectedThemeId,
             orElse: () => themes.first,
           );
-          return _buildPreview(context, themes, selectedTheme);
+          return _buildPreview(
+            context,
+            themes,
+            selectedTheme,
+            showCategoryFallback: !hasCategoryThemes,
+          );
         },
       ),
     );
@@ -79,8 +90,9 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
   Widget _buildPreview(
     BuildContext context,
     List<IdiomTheme> themes,
-    IdiomTheme selectedTheme,
-  ) {
+    IdiomTheme selectedTheme, {
+    required bool showCategoryFallback,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final previewWidth = constraints.maxWidth < 390
@@ -119,6 +131,13 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
                 letterSpacing: 1.4,
               ),
             ),
+            if (showCategoryFallback) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'No category-specific backgrounds found. Showing all available backgrounds.',
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               height: 96,
@@ -248,6 +267,10 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
   }
 }
 
+String _normalizeCategory(String value) {
+  return value.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '_');
+}
+
 class _ShareCard extends StatelessWidget {
   const _ShareCard({
     required this.idiom,
@@ -326,12 +349,21 @@ class _ShareCard extends StatelessWidget {
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                const Row(
+                Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.wb_sunny_rounded, color: AppColors.saffron),
-                    SizedBox(width: 8),
-                    Text(
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: Image.asset(
+                        'assets/images/rajasthani_ras_logo.png',
+                        width: 26,
+                        height: 26,
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
                       'RAJASTHANI RAS',
                       style: TextStyle(
                         color: Colors.white,
@@ -375,16 +407,6 @@ class _ShareCard extends StatelessWidget {
                     color: Colors.white70,
                     fontSize: 12,
                     height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  theme.name.toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
                   ),
                 ),
               ],

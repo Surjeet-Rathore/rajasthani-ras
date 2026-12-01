@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:rajasthani_ras/app/app_theme.dart';
+import 'package:rajasthani_ras/core/analytics/app_analytics.dart';
 import 'package:rajasthani_ras/features/ads/presentation/widgets/banner_ad_slot.dart';
 import 'package:rajasthani_ras/features/idioms/domain/idiom.dart';
 import 'package:rajasthani_ras/features/idioms/presentation/bloc/idiom_cubit.dart';
@@ -9,9 +12,10 @@ import 'package:rajasthani_ras/features/themes/domain/theme_repository.dart';
 import 'package:rajasthani_ras/features/themes/presentation/pages/share_preview_page.dart';
 
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({this.showAds = false, super.key});
+  const DashboardPage({this.showAds = false, this.analytics, super.key});
 
   final bool showAds;
+  final AppAnalytics? analytics;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -37,6 +41,7 @@ class _DashboardPageState extends State<DashboardPage> {
           child: _selectedTab == 0
               ? _HomeContent(
                   showAds: widget.showAds,
+                  analytics: widget.analytics,
                   onOpenFavorites: () {
                     setState(() => _selectedTab = 1);
                     context.read<IdiomCubit>()
@@ -73,64 +78,99 @@ class _DashboardPageState extends State<DashboardPage> {
 }
 
 class _HomeContent extends StatelessWidget {
-  const _HomeContent({required this.showAds, required this.onOpenFavorites});
+  const _HomeContent({
+    required this.showAds,
+    required this.onOpenFavorites,
+    this.analytics,
+  });
 
   final bool showAds;
   final VoidCallback onOpenFavorites;
+  final AppAnalytics? analytics;
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<IdiomCubit, IdiomState>(
-      builder: (context, state) {
-        final cubit = context.read<IdiomCubit>();
-        final idioms = state.visibleIdioms();
-        return _PageScrollView(
-          children: [
-            _DashboardHeader(onOpenFavorites: onOpenFavorites),
-            const SizedBox(height: 22),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextField(
-                onChanged: cubit.setSearchQuery,
-                textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(
-                  hintText: 'Search sayings or meanings',
-                  prefixIcon: Icon(Icons.search_rounded),
-                ),
+    final cubit = context.read<IdiomCubit>();
+    return _PageSliverView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: _DashboardHeader(onOpenFavorites: onOpenFavorites),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 22)),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: TextField(
+              onChanged: cubit.setSearchQuery,
+              onSubmitted: (query) {
+                final analytics = this.analytics;
+                if (analytics != null) {
+                  unawaited(analytics.logSearch(query));
+                }
+              },
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'Search sayings or meanings',
+                prefixIcon: Icon(Icons.search_rounded),
               ),
             ),
-            const SizedBox(height: 24),
-            const _SectionHeading(
-              eyebrow: 'EXPLORE BY MOOD',
-              title: 'Pick your kind of wisdom',
+          ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        BlocSelector<IdiomCubit, IdiomState, String?>(
+          selector: (state) => state.categoryId,
+          builder: (context, categoryId) => SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _SectionHeading(
+                  eyebrow: 'EXPLORE BY MOOD',
+                  title: 'Pick your kind of wisdom',
+                ),
+                const SizedBox(height: 14),
+                _CategoryStrip(
+                  selectedId: categoryId,
+                  onSelected: (categoryId) {
+                    cubit.selectCategory(categoryId);
+                    final analytics = this.analytics;
+                    if (analytics != null) {
+                      unawaited(analytics.logCategorySelected(categoryId));
+                    }
+                  },
+                ),
+                const SizedBox(height: 28),
+                _SectionHeading(
+                  eyebrow: categoryId == null
+                      ? 'FROM THE FOLKLORE'
+                      : 'CATEGORY',
+                  title: categoryId == null
+                      ? 'Sayings to keep close'
+                      : _categoryTitle(categoryId),
+                ),
+                const SizedBox(height: 14),
+              ],
             ),
-            const SizedBox(height: 14),
-            _CategoryStrip(
-              selectedId: state.categoryId,
-              onSelected: cubit.selectCategory,
-            ),
-            const SizedBox(height: 28),
-            _SectionHeading(
-              eyebrow: state.categoryId == null
-                  ? 'FROM THE FOLKLORE'
-                  : 'CATEGORY',
-              title: state.categoryId == null
-                  ? 'Sayings to keep close'
-                  : _categoryTitle(state.categoryId!),
-            ),
-            const SizedBox(height: 14),
-            _IdiomResults(
-              state: state,
-              idioms: idioms,
-              emptyMessage: state.searchQuery.isNotEmpty
-                  ? 'No sayings match that search yet.'
-                  : 'No sayings in this category yet.',
-            ),
-            if (showAds) const BannerAdSlot(),
-            const SizedBox(height: 28),
-          ],
-        );
-      },
+          ),
+        ),
+        BlocBuilder<IdiomCubit, IdiomState>(
+          buildWhen: (previous, current) =>
+              previous.idioms != current.idioms ||
+              previous.favoriteIds != current.favoriteIds ||
+              previous.categoryId != current.categoryId ||
+              previous.searchQuery != current.searchQuery ||
+              previous.isLoading != current.isLoading ||
+              previous.errorMessage != current.errorMessage,
+          builder: (context, state) => _ExploreIdiomSliver(
+            state: state,
+            idioms: state.visibleIdioms(),
+            emptyMessage: state.searchQuery.isNotEmpty
+                ? 'No sayings match that search yet.'
+                : 'No sayings in this category yet.',
+          ),
+        ),
+        if (showAds) const SliverToBoxAdapter(child: BannerAdSlot()),
+        const SliverToBoxAdapter(child: SizedBox(height: 28)),
+      ],
     );
   }
 }
@@ -183,6 +223,22 @@ class _PageScrollView extends StatelessWidget {
   }
 }
 
+class _PageSliverView extends StatelessWidget {
+  const _PageSliverView({required this.slivers});
+
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820),
+        child: CustomScrollView(slivers: slivers),
+      ),
+    );
+  }
+}
+
 class _DashboardHeader extends StatelessWidget {
   const _DashboardHeader({required this.onOpenFavorites});
 
@@ -197,17 +253,13 @@ class _DashboardHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                height: 42,
-                width: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.terracotta,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.wb_sunny_rounded,
-                  color: Colors.white,
-                  size: 24,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.asset(
+                  'assets/images/rajasthani_ras_logo.png',
+                  height: 42,
+                  width: 42,
+                  fit: BoxFit.cover,
                 ),
               ),
               const SizedBox(width: 12),
@@ -342,11 +394,11 @@ class _CategoryStrip extends StatelessWidget {
 
   static const _categories = [
     ('funny', 'Funny', Icons.sentiment_very_satisfied_rounded),
-    ('wisdom', 'Wisdom', Icons.lightbulb_outline_rounded),
-    ('relationships', 'Relationships', Icons.diversity_3_rounded),
-    ('work_life', 'Work & life', Icons.work_outline_rounded),
-    ('advice', 'Advice', Icons.tips_and_updates_outlined),
-    ('culture_festivals', 'Culture', Icons.festival_rounded),
+    ('daily_chat', 'Daily Chat', Icons.chat_bubble_outline_rounded),
+    ('roasting', 'Roasting', Icons.local_fire_department_rounded),
+    ('swag', 'Swag', Icons.bolt_rounded),
+    ('trending_now', 'Trending Now', Icons.trending_up_rounded),
+    ('yaarana', 'Yaarana', Icons.diversity_3_rounded),
   ];
 
   @override
@@ -468,8 +520,67 @@ class _IdiomResults extends StatelessWidget {
   }
 }
 
+class _ExploreIdiomSliver extends StatelessWidget {
+  const _ExploreIdiomSliver({
+    required this.state,
+    required this.idioms,
+    required this.emptyMessage,
+  });
+
+  final IdiomState state;
+  final List<Idiom> idioms;
+  final String emptyMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    if (state.isLoading) {
+      return const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.all(36),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    if (state.errorMessage != null) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: _MessageCard(
+            icon: Icons.cloud_off_rounded,
+            title: 'Could not load sayings',
+            message: state.errorMessage!,
+          ),
+        ),
+      );
+    }
+    if (idioms.isEmpty) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: _MessageCard(
+            icon: Icons.auto_awesome_outlined,
+            title: 'Coming soon',
+            message: emptyMessage,
+          ),
+        ),
+      );
+    }
+
+    return SliverList(
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final idiom = idioms[index];
+        return _IdiomCard(
+          key: ValueKey(idiom.id),
+          idiom: idiom,
+          isFavorite: state.favoriteIds.contains(idiom.id),
+        );
+      }, childCount: idioms.length),
+    );
+  }
+}
+
 class _IdiomCard extends StatelessWidget {
-  const _IdiomCard({required this.idiom, required this.isFavorite});
+  const _IdiomCard({required this.idiom, required this.isFavorite, super.key});
 
   final Idiom idiom;
   final bool isFavorite;
@@ -477,8 +588,8 @@ class _IdiomCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      padding: const EdgeInsets.fromLTRB(18, 17, 12, 12),
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(16, 15, 8, 8),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(21),
@@ -495,7 +606,7 @@ class _IdiomCard extends StatelessWidget {
                   idiom.rajasthaniText,
                   style: Theme.of(
                     context,
-                  ).textTheme.titleLarge?.copyWith(fontSize: 20, height: 1.45),
+                  ).textTheme.titleLarge?.copyWith(fontSize: 18, height: 1.35),
                 ),
               ),
               IconButton(
@@ -513,11 +624,11 @@ class _IdiomCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(idiom.hindiMeaning, style: const TextStyle(fontSize: 15)),
-          const SizedBox(height: 3),
+          Text(idiom.hindiMeaning, style: const TextStyle(fontSize: 14)),
+          const SizedBox(height: 2),
           Text(
             idiom.englishMeaning,
-            style: const TextStyle(color: AppColors.muted, fontSize: 13),
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
           if (idiom.romanTransliteration?.isNotEmpty == true) ...[
             const SizedBox(height: 5),
@@ -525,7 +636,7 @@ class _IdiomCard extends StatelessWidget {
               idiom.romanTransliteration!,
               style: const TextStyle(
                 color: AppColors.muted,
-                fontSize: 12,
+                fontSize: 11,
                 fontStyle: FontStyle.italic,
               ),
             ),
@@ -599,12 +710,12 @@ class _MessageCard extends StatelessWidget {
 
 String _categoryTitle(String categoryId) {
   return switch (categoryId) {
-    'funny' => 'Funny sayings',
-    'wisdom' => 'Everyday wisdom',
-    'relationships' => 'People & relationships',
-    'work_life' => 'Work & life',
-    'advice' => 'Advice worth keeping',
-    'culture_festivals' => 'Culture & festivals',
+    'funny' => 'Funny',
+    'daily_chat' => 'Daily Chat',
+    'roasting' => 'Roasting',
+    'swag' => 'Swag',
+    'trending_now' => 'Trending Now',
+    'yaarana' => 'Yaarana',
     _ => 'Sayings',
   };
 }

@@ -10,7 +10,7 @@ class FirestoreIdiomRepository implements IdiomRepository {
   @override
   Stream<List<Idiom>> watchIdioms() {
     return _firestore
-        .collection('idioms')
+        .collection('quotes')
         .where('isPublished', isEqualTo: true)
         .snapshots()
         .map((snapshot) {

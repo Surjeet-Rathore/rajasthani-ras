@@ -1,4 +1,4 @@
-package com.example.rajasthani_ras
+package com.beone.rajasthani_ras
 
 import io.flutter.embedding.android.FlutterActivity
 
