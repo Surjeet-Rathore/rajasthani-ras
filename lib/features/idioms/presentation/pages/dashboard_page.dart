@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/services.dart';
 import 'package:rajasthani_ras/app/app_theme.dart';
 import 'package:rajasthani_ras/core/analytics/app_analytics.dart';
 import 'package:rajasthani_ras/features/ads/presentation/widgets/banner_ad_slot.dart';
@@ -630,6 +631,74 @@ class _IdiomCard extends StatelessWidget {
             idiom.englishMeaning,
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
+          if (idiom.usageContext != null ||
+              idiom.tone != null ||
+              idiom.chatExample != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.saffron.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (idiom.tone != null) ...[
+                    Text(
+                      'TONE · ${idiom.tone!.toUpperCase()}',
+                      style: const TextStyle(
+                        color: AppColors.terracotta,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    if (idiom.usageContext != null || idiom.chatExample != null)
+                      const SizedBox(height: 6),
+                  ],
+                  if (idiom.usageContext != null) ...[
+                    const Text(
+                      'WHEN TO USE IT',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      idiom.usageContext!,
+                      style: const TextStyle(fontSize: 12, height: 1.35),
+                    ),
+                  ],
+                  if (idiom.chatExample != null) ...[
+                    if (idiom.usageContext != null) const SizedBox(height: 7),
+                    const Text(
+                      'CHAT EXAMPLE',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      idiom.chatExample!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           if (idiom.romanTransliteration?.isNotEmpty == true) ...[
             const SizedBox(height: 5),
             Text(
@@ -643,31 +712,60 @@ class _IdiomCard extends StatelessWidget {
           ],
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () {
-                final themeRepository = RepositoryProvider.of<ThemeRepository>(
-                  context,
-                );
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SharePreviewPage(
-                      idiom: idiom,
-                      themeRepository: themeRepository,
-                    ),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _copyIdiomText(context, idiom),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Copy text'),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    final themeRepository =
+                        RepositoryProvider.of<ThemeRepository>(context);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SharePreviewPage(
+                          idiom: idiom,
+                          themeRepository: themeRepository,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: Icon(
+                    kIsWeb
+                        ? Icons.visibility_outlined
+                        : Icons.ios_share_rounded,
+                    size: 17,
                   ),
-                );
-              },
-              icon: Icon(
-                kIsWeb ? Icons.visibility_outlined : Icons.ios_share_rounded,
-                size: 17,
-              ),
-              label: Text(kIsWeb ? 'Preview' : 'Preview & share'),
+                  label: Text(kIsWeb ? 'Preview' : 'Preview & share'),
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+}
+
+Future<void> _copyIdiomText(BuildContext context, Idiom idiom) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: idiom.shareText));
+  } on PlatformException catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Copy failed: ${error.message ?? error.code}')),
+    );
+    return;
+  }
+
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(const SnackBar(content: Text('Saying copied')));
 }
 
 class _MessageCard extends StatelessWidget {

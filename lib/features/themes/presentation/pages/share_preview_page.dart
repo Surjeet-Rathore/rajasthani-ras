@@ -1,4 +1,5 @@
-import 'dart:ui' as ui;
+import 'dart:async';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
@@ -10,17 +11,21 @@ import 'package:rajasthani_ras/core/cache/theme_image_cache_manager.dart';
 import 'package:rajasthani_ras/features/idioms/domain/idiom.dart';
 import 'package:rajasthani_ras/features/themes/domain/idiom_theme.dart';
 import 'package:rajasthani_ras/features/themes/domain/theme_repository.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:rajasthani_ras/features/themes/presentation/services/share_image_renderer.dart';
+import 'package:rajasthani_ras/features/themes/presentation/services/whatsapp_share_service.dart';
+import 'package:path_provider/path_provider.dart';
 
 class SharePreviewPage extends StatefulWidget {
   const SharePreviewPage({
     required this.idiom,
     required this.themeRepository,
+    this.shareService = const WhatsAppShareService(),
     super.key,
   });
 
   final Idiom idiom;
   final ThemeRepository themeRepository;
+  final WhatsAppShareService shareService;
 
   @override
   State<SharePreviewPage> createState() => _SharePreviewPageState();
@@ -102,14 +107,17 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
           children: [
             Center(
-              child: RepaintBoundary(
-                key: _previewKey,
-                child: _ShareCard(
-                  idiom: widget.idiom,
-                  theme: selectedTheme,
-                  width: previewWidth,
-                  onImageLoaded: _markImageLoaded,
-                  onImageFailed: _markImageFailed,
+              child: SizedBox(
+                width: previewWidth,
+                height: previewWidth,
+                child: RepaintBoundary(
+                  key: _previewKey,
+                  child: _ShareArtwork(
+                    idiom: widget.idiom,
+                    theme: selectedTheme,
+                    onImageLoaded: _markImageLoaded,
+                    onImageFailed: _markImageFailed,
+                  ),
                 ),
               ),
             ),
@@ -162,7 +170,7 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
                 },
               ),
             ),
-            if (!kIsWeb) ...[
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
               const SizedBox(height: 22),
               FilledButton.icon(
                 onPressed: _imageLoaded && !_isSharing ? _shareImage : null,
@@ -217,41 +225,34 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
 
   Future<void> _shareImage() async {
     setState(() => _isSharing = true);
+    File? exportFile;
     try {
       final renderObject = _previewKey.currentContext?.findRenderObject();
       if (renderObject is! RenderRepaintBoundary) {
         throw StateError('The share preview is not ready to export.');
       }
 
-      final image = await renderObject.toImage(pixelRatio: 3);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      if (byteData == null) {
-        throw StateError('The share image could not be generated.');
-      }
-
-      final bytes = byteData.buffer.asUint8List(
-        byteData.offsetInBytes,
-        byteData.lengthInBytes,
+      final bytes = await renderSharePng(renderObject);
+      final tempDirectory = await getTemporaryDirectory();
+      final shareDirectory = Directory(
+        '${tempDirectory.path}${Platform.pathSeparator}share_images',
       );
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              Uint8List.fromList(bytes),
-              mimeType: 'image/png',
-              name: 'rajasthani-ras.png',
-            ),
-          ],
-        ),
+      await shareDirectory.create(recursive: true);
+      await _removeExpiredExports(shareDirectory);
+      exportFile = File(
+        '${shareDirectory.path}${Platform.pathSeparator}'
+        'share-${DateTime.now().microsecondsSinceEpoch}.png',
       );
+      await exportFile.writeAsBytes(bytes, flush: true);
+      await widget.shareService.shareImage(exportFile.path);
     } on PlatformException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Sharing failed: ${error.message ?? error.code}'),
-          ),
-        );
+        final message = error.code == 'whatsapp_not_installed'
+            ? 'WhatsApp is not installed. Install WhatsApp to share this image.'
+            : 'Sharing failed: ${error.message ?? error.code}';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
       }
     } on StateError catch (error) {
       if (mounted) {
@@ -259,10 +260,53 @@ class _SharePreviewPageState extends State<SharePreviewPage> {
           context,
         ).showSnackBar(SnackBar(content: Text(error.message)));
       }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Sharing failed: $error')));
+      }
     } finally {
+      if (exportFile != null) {
+        _deleteExportWhenSafe(exportFile);
+      }
       if (mounted) {
         setState(() => _isSharing = false);
       }
+    }
+  }
+
+  void _deleteExportWhenSafe(File file) {
+    unawaited(_deleteAfterDelay(file));
+  }
+
+  Future<void> _deleteAfterDelay(File file) async {
+    await Future<void>.delayed(const Duration(minutes: 10));
+    try {
+      if (await file.exists()) await file.delete();
+    } on FileSystemException {
+      return;
+    }
+  }
+
+  Future<void> _removeExpiredExports(Directory directory) async {
+    final expiration = DateTime.now().subtract(const Duration(days: 1));
+    try {
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File ||
+            !entity.uri.pathSegments.last.startsWith('share-')) {
+          continue;
+        }
+        try {
+          if ((await entity.lastModified()).isBefore(expiration)) {
+            await entity.delete();
+          }
+        } on FileSystemException {
+          continue;
+        }
+      }
+    } on FileSystemException {
+      return;
     }
   }
 }
@@ -271,31 +315,22 @@ String _normalizeCategory(String value) {
   return value.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '_');
 }
 
-class _ShareCard extends StatelessWidget {
-  const _ShareCard({
+class _ShareArtwork extends StatelessWidget {
+  const _ShareArtwork({
     required this.idiom,
     required this.theme,
-    required this.width,
     required this.onImageLoaded,
     required this.onImageFailed,
   });
 
   final Idiom idiom;
   final IdiomTheme theme;
-  final double width;
   final VoidCallback onImageLoaded;
   final VoidCallback onImageFailed;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: width * 1.28,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.maroon,
-        borderRadius: BorderRadius.circular(26),
-      ),
+    return ClipOval(
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -304,10 +339,23 @@ class _ShareCard extends StatelessWidget {
             cacheManager: kIsWeb ? null : ThemeImageCacheManager.instance,
             fit: BoxFit.cover,
             imageBuilder: (context, imageProvider) {
-              WidgetsBinding.instance.addPostFrameCallback(
-                (_) => onImageLoaded(),
+              return Image(
+                image: ResizeImage(
+                  imageProvider,
+                  width: 512,
+                  height: 512,
+                  policy: ResizeImagePolicy.fit,
+                ),
+                fit: BoxFit.cover,
+                frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded || frame != null) {
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => onImageLoaded(),
+                    );
+                  }
+                  return child;
+                },
               );
-              return Image(image: imageProvider, fit: BoxFit.cover);
             },
             placeholder: (context, url) => const ColoredBox(
               color: AppColors.maroon,
@@ -346,69 +394,64 @@ class _ShareCard extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(42),
             child: Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(5),
-                      child: Image.asset(
-                        'assets/images/rajasthani_ras_logo.png',
-                        width: 26,
-                        height: 26,
-                        fit: BoxFit.cover,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'RAJASTHANI RAS',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 38),
+                Image.asset(
+                  'assets/images/rajasthani_ras_logo.png',
+                  width: 42,
+                  height: 22,
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'RAJASTHANI RAS',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.4,
+                  ),
                 ),
                 const Spacer(),
-                Text(
-                  idiom.rajasthaniText,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    height: 1.5,
-                    shadows: [Shadow(blurRadius: 12, color: Colors.black54)],
+                Expanded(
+                  flex: 3,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: 250,
+                        child: Text(
+                          idiom.rajasthaniText,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            height: 1.45,
+                            shadows: [
+                              Shadow(blurRadius: 12, color: Colors.black54),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 15),
-                Container(width: 46, height: 2, color: AppColors.saffron),
-                const SizedBox(height: 14),
-                Text(
-                  idiom.hindiMeaning,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 8),
                 Text(
                   idiom.englishMeaning,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    height: 1.4,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 1,
                   ),
                 ),
+                const SizedBox(height: 34),
               ],
             ),
           ),

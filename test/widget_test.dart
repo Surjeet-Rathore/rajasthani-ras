@@ -44,11 +44,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('ऊँट के मुँह में जीरा'), findsOneWidget);
+    expect(find.text('TONE · PLAYFUL'), findsOneWidget);
+    expect(find.text('Used when the amount is far too small.'), findsOneWidget);
+    expect(find.text('Test chat example'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Save saying'));
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Remove from saved'), findsOneWidget);
+    expect(find.text('Copy text'), findsOneWidget);
   });
 
   testWidgets('builds Explore cards lazily as they scroll into view', (
@@ -105,6 +109,9 @@ class _FakeIdiomRepository implements IdiomRepository {
         hindiMeaning: 'आवश्यकता के मुकाबले बहुत कम',
         englishMeaning: 'A tiny amount compared with what is needed.',
         categoryId: 'wisdom',
+        usageContext: 'Used when the amount is far too small.',
+        tone: 'Playful',
+        chatExample: 'Test chat example',
       ),
     ],
   });

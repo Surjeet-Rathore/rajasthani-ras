@@ -63,6 +63,38 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('artwork places the brand below the logo without translations', (
+    tester,
+  ) async {
+    _useTallViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SharePreviewPage(
+          idiom: idiom,
+          themeRepository: _FakeThemeRepository([
+            _theme('daily', 'Daily Chat'),
+          ]),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Saying'), findsOneWidget);
+    final logo = find.image(
+      const AssetImage('assets/images/rajasthani_ras_logo.png'),
+    );
+    final brand = find.text('RAJASTHANI RAS');
+    expect(logo, findsOneWidget);
+    expect(brand, findsOneWidget);
+    expect(
+      tester.getTopLeft(brand).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(logo).dy),
+    );
+    expect(find.text('Meaning'), findsNothing);
+    expect(find.text('Translation'), findsNothing);
+    expect(find.byType(ClipOval), findsOneWidget);
+  });
 }
 
 void _useTallViewport(WidgetTester tester) {
